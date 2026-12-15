@@ -46,7 +46,11 @@ flowchart LR
 # 1. Start TaskFlow
 git clone https://github.com/AbenezerYBekele/ASP.NET-Core.git taskflow
 docker build -t taskflow-api taskflow
-docker run -d --name taskflow -p 8080:8080 -e RateLimiting__AuthPermitLimit=30 taskflow-api
+docker run -d --name taskflow -p 8080:8080 \
+  -e RateLimiting__PermitLimit=1000 -e RateLimiting__AuthPermitLimit=30 taskflow-api
+
+# The suite makes more calls per minute than the default rate limits allow,
+# so both limits are raised; test_rate_limiting.py still checks the 429.
 
 # 2. Run the tests
 python -m venv .venv && source .venv/bin/activate

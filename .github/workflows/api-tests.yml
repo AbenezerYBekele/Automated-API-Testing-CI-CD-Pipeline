@@ -50,10 +50,11 @@ jobs:
 
       - name: Start the API
         # A fresh container per run: empty SQLite database, migrations applied on startup.
-        # The auth rate limit is raised from 10 to 30 so the fixtures fit under it;
-        # test_rate_limiting.py still drives it to a 429.
+        # Rate limits are raised for the test run: the suite makes ~150 API calls per user and
+        # ~10 auth calls within a minute. test_rate_limiting.py still drives auth to a 429.
         run: |
           docker run -d --name taskflow -p 8080:8080 \
+            -e RateLimiting__PermitLimit=1000 \
             -e RateLimiting__AuthPermitLimit=30 \
             taskflow-api
 
