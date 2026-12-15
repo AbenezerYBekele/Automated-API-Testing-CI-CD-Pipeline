@@ -1,0 +1,87 @@
+name: API tests
+
+# Builds the TaskFlow API from its own repository, runs it in Docker and tests it over HTTP.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 9 * * 1" # weekly: catches regressions merged into TaskFlow
+  workflow_dispatch:
+    inputs:
+      taskflow_ref:
+        description: TaskFlow branch, tag or commit to test
+        default: main
+
+concurrency:
+  group: api-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: check
+      - uses: astral-sh/ruff-action@v3
+        with:
+          args: format --check
+
+  api-tests:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TASKFLOW_BASE_URL: http://localhost:8080
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out the TaskFlow API
+        uses: actions/checkout@v4
+        with:
+          repository: AbenezerYBekele/ASP.NET-Core
+          ref: ${{ inputs.taskflow_ref || 'main' }}
+          path: taskflow
+
+      - name: Build the API image
+        run: docker build -t taskflow-api taskflow
+
+      - name: Start the API
+        # A fresh container per run: empty SQLite database, migrations applied on startup.
+        # The auth rate limit is raised from 10 to 30 so the fixtures fit under it;
+        # test_rate_limiting.py still drives it to a 429.
+        run: |
+          docker run -d --name taskflow -p 8080:8080 \
+            -e RateLimiting__AuthPermitLimit=30 \
+            taskflow-api
+
+      - name: Wait for the health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "$TASKFLOW_BASE_URL/health"; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "API did not become healthy"; docker logs taskflow; exit 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run the API tests
+        run: pytest --junitxml=reports/junit.xml --html=reports/report.html --self-contained-html
+
+      - name: API logs
+        if: failure()
+        run: docker logs taskflow
+
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-test-report
+          path: reports/
