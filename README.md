@@ -1,121 +1,108 @@
-
 # Automated API Testing with Python & PyTest
 
-A Python-based automated REST API testing framework built with **PyTest** and **Requests**. This project demonstrates API validation, parameterized testing, automated test execution, and Continuous Integration (CI) using GitHub Actions.
+A Python REST API test framework built with **PyTest** and **Requests**, with schema (contract)
+validation, offline unit tests, and a GitHub Actions CI pipeline. The target is the public
+[JSONPlaceholder](https://jsonplaceholder.typicode.com/) API.
 
-## Project Overview
+## Test strategy
 
-This project automates testing of REST API endpoints using the [JSONPlaceholder API](https://jsonplaceholder.typicode.com/).
+| Layer | Location | Network | Purpose |
+|---|---|---|---|
+| **Unit** (`-m unit`) | `tests/unit/` | none | Verifies the framework itself: the HTTP client (base URL, timeout, retries) and that the JSON Schemas *reject* malformed data (mutation-style cases). |
+| **Live** (`-m live`) | `tests/api/` | real API | Verifies the API: contract, known-value regression, CRUD and negative cases. |
 
-The test suite validates HTTP responses, user data, JSON structures, and API response headers.
+Live tests are further tagged by intent:
 
-## Technologies Used
+| Marker | Meaning |
+|---|---|
+| `smoke` | Fast sanity checks that the API is up and basically correct |
+| `regression` | Functional checks against JSONPlaceholder's static, known data |
+| `negative` | Invalid IDs, missing resources, empty filters |
 
-- Python 3.12
-- PyTest
-- Requests
-- pytest-html
-- Git & GitHub
-- GitHub Actions
+**What is covered:** `/users`, `/posts` (GET, POST, PUT, PATCH, DELETE) and `/comments`, including
+filtering and nested resources, JSON schema validation of every response body, content type,
+response-time threshold, and 404/error handling.
 
-## Project Structure
+**Known limits:** JSONPlaceholder *fakes* writes (it echoes the payload and does not persist), so
+write tests verify the request/response contract, not stored state. Live tests depend on a third-party
+service; CI therefore runs the offline suite first and the live suite as a separate job.
+
+## Project structure
 
 ```text
-PyTest/
-├── .github/
-│   └── workflows/
-│       └── python-tests.yml
+.
+├── .github/workflows/python-tests.yml   # lint → unit (3.12, 3.13) → live
 ├── tests/
-│   └── test_users.py
-├── requirements.txt
+│   ├── client.py        # Session with base URL, default timeout, safe retries
+│   ├── schemas.py       # JSON Schemas + assert_valid() (reports every violation)
+│   ├── conftest.py      # fixtures (api, base_url) and automatic markers
+│   ├── unit/            # offline tests
+│   └── api/             # live API tests (users, posts, comments)
 ├── pytest.ini
-├── .gitignore
-└── README.md
+├── requirements.txt     # pinned test dependencies
+├── requirements-dev.txt # + ruff
+└── ruff.toml
 ```
 
-## Automated Test Coverage
-
-The project includes 8 automated test executions.
-
-| Test | Description |
-|---|---|
-| User API validation | Verifies the API returns a list of users |
-| Single user validation | Checks user ID, name, and email |
-| Parameterized testing | Tests five different user IDs |
-| Response validation | Verifies JSON content type |
-
-## Getting Started
-
-### 1. Clone the Repository
+## Getting started
 
 ```bash
-git clone https://github.com/AbenezerYBekele/PyTest.git
-cd PyTest
-```
-
-### 2. Create a Virtual Environment
-
-```bash
+git clone https://github.com/AbenezerYBekele/Automated-API-Testing-CI-CD-Pipeline.git
+cd Automated-API-Testing-CI-CD-Pipeline
 python -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
+pip install -r requirements-dev.txt
 ```
 
-Activate on Windows:
-
-```powershell
-venv\Scripts\activate
-```
-
-### 3. Install Dependencies
+### Running tests
 
 ```bash
-pip install -r requirements.txt
+pytest                       # everything
+pytest -m unit               # offline only (no network needed)
+pytest -m live               # real API only
+pytest -m "smoke"            # quick health check
+pytest -m "live and not negative"
 ```
 
-### 4. Run Automated Tests
+HTML report:
 
 ```bash
-pytest -v
+pytest -m live --html=report.html --self-contained-html
 ```
 
-### 5. Generate an HTML Test Report
+### Configuration (environment variables)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BASE_URL` | `https://jsonplaceholder.typicode.com` | Target another environment or a local mock |
+| `REQUEST_TIMEOUT` | `10` | Per-request timeout in seconds |
+| `MAX_RESPONSE_SECONDS` | `5` | Response-time threshold asserted by the live suite |
+
+### Code quality
 
 ```bash
-pytest --html=report.html --self-contained-html
+ruff check .
+ruff format --check .
 ```
 
-Open `report.html` in your browser to review the test results.
+## Continuous Integration
 
-## Continuous Integration (CI)
+`.github/workflows/python-tests.yml` runs on pushes and pull requests to `main`, nightly (to catch
+upstream API drift), and on demand:
 
-This project uses GitHub Actions to automatically execute the PyTest test suite.
+1. **lint**: `ruff check` and `ruff format --check`.
+2. **unit**: offline tests on Python 3.12 and 3.13 with a coverage gate (≥ 90 % on the framework modules).
+3. **live**: runs only after lint and unit pass; uploads an HTML report and JUnit XML as artifacts.
 
-The workflow runs when:
+Pipeline hardening: least-privilege `permissions`, per-job `timeout-minutes`, pip caching,
+superseded runs cancelled via `concurrency`, and pinned dependencies for reproducible builds.
 
-- Code is pushed to the `main` branch.
-- A pull request targets the `main` branch.
+## Possible next steps
 
-### CI Workflow
-
-1. Checks out the GitHub repository.
-2. Sets up Python 3.12.
-3. Installs project dependencies.
-4. Executes automated tests using PyTest.
-5. Reports successful or failed test executions.
-
-## Future Improvements
-
-- Add negative API testing.
-- Expand API integration testing.
-- Implement SQL database validation.
-- Add regression and smoke testing suites.
-- Improve automated test reporting.
+- Add more resources (`/todos`, `/albums`, `/photos`) and pagination (`_page`, `_limit`) checks.
+- Add SQL/database validation against a system with a real data store.
+- Publish test trends (e.g. Allure) and add load/performance checks.
 
 ## Author
 
-**Abenezer Y. Bekele**
-
-- GitHub: [AbenezerYBekele](https://github.com/AbenezerYBekele)
-
----
-
-*This project demonstrates practical experience with Python test automation, REST API validation, software quality assurance, and Continuous Integration.*
+**Abenezer Y. Bekele**, [GitHub](https://github.com/AbenezerYBekele)
